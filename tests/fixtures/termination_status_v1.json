@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "framework": "etl-framework",
+  "job": "prep_prices",
+  "run_id": "0193a5c2-0000-7000-8000-000000000001",
+  "partition": "2026-12-04",
+  "phase": "done",
+  "outcome": "not_ready",
+  "exit_code": 3,
+  "side_effects": "none",
+  "summary": "vendor prices for 2026-12-04 not yet landed",
+  "recover_cmd": null
+}

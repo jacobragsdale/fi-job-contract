@@ -1,0 +1,119 @@
+from pathlib import Path
+
+import pytest
+
+from fi_job_contract import FI_ENVIRONMENTS_ENV, read_environment_section, read_environment_text, resolve_environments_location, substitute_env_vars
+
+_TOML = """
+[environments.prod]
+snapshot_root = "${SNAPSHOT_ROOT}"
+data = ["mock/warehouse"]
+provider = "project_one"
+
+[environments.prod.providers]
+prices = "project_two"
+curves = { primary = "project_one", shadow = "project_two" }
+
+[environments.prod.sources.warehouse]
+kind = "mssql"
+connection_string = "${WAREHOUSE_CONNECTION_STRING}"
+
+[environments.prod.sources.snowflake]
+kind = "contoso_adapters.snowflake:SnowflakeSource"
+
+[environments.prod.destinations.targets]
+kind = "mssql-table"
+table = "staging.targets"
+
+[environments.prod.alerting.notifiers.slack]
+kind = "slack"
+webhook_url = "${SLACK_WEBHOOK_URL}"
+"""
+
+
+def _write(tmp_path: Path, text: str) -> Path:
+    path = tmp_path / "environments.toml"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_resolve_location_precedence() -> None:
+    environ = {FI_ENVIRONMENTS_ENV: "/etc/contoso/environments.toml", "ETL_ENVIRONMENTS": "local.toml"}
+    assert resolve_environments_location("explicit.toml", env_var_names=("ETL_ENVIRONMENTS",), environ=environ) == "explicit.toml"
+    assert resolve_environments_location(None, env_var_names=("ETL_ENVIRONMENTS",), environ=environ) == "/etc/contoso/environments.toml"
+    assert resolve_environments_location(None, env_var_names=("ETL_ENVIRONMENTS",), environ={FI_ENVIRONMENTS_ENV: " ", "ETL_ENVIRONMENTS": "local.toml"}) == "local.toml"
+    assert resolve_environments_location(None, env_var_names=("TRELLIS_ENVIRONMENTS",), environ={}) is None
+
+
+def test_read_section_keeps_vars_and_validates_kinds(tmp_path: Path) -> None:
+    path = _write(tmp_path, _TOML)
+    section = read_environment_section("environments.toml", "prod", relative_to=tmp_path)
+    assert section.file == str(path)
+    assert section.snapshot_root == "${SNAPSHOT_ROOT}"
+    assert section.sources["warehouse"]["connection_string"] == "${WAREHOUSE_CONNECTION_STRING}"
+    assert section.destinations["targets"]["kind"] == "mssql-table"
+    assert section.data == ("mock/warehouse",)
+    assert section.provider == "project_one"
+    assert section.providers["prices"] == "project_two"
+    assert isinstance(section.alerting["notifiers"], dict)
+
+
+def test_unknown_section_key_fails_loudly(tmp_path: Path) -> None:
+    path = _write(tmp_path, '[environments.prod.proivders]\nprices = "project_two"\n')
+    with pytest.raises(ValueError, match=r"unknown keys \['proivders'\]"):
+        read_environment_section(str(path), "prod")
+
+
+@pytest.mark.parametrize(
+    ("text", "error", "match"),
+    [
+        ('[environments.prod.sources.x]\nkind = "postgres"\n', ValueError, "kind 'postgres'"),
+        ('[environments.prod.destinations.x]\nkind = "mssql-view"\n', ValueError, "kind 'mssql-view'"),
+        ("[environments.prod.sources.x]\nhost = 'h'\n", TypeError, "string 'kind'"),
+        ("[environments.prod.sources]\nx = 1\n", TypeError, "string 'kind'"),
+        ("[environments.prod]\ndata = 'mock'\n", TypeError, "data"),
+        ("[environments.prod]\nprovider = 1\n", TypeError, "provider"),
+        ("[environments.prod\n", ValueError, "not valid TOML"),
+    ],
+)
+def test_invalid_sections_raise(tmp_path: Path, text: str, error: type[Exception], match: str) -> None:
+    path = _write(tmp_path, text)
+    with pytest.raises(error, match=match):
+        read_environment_section(str(path), "prod")
+
+
+def test_missing_environment_names_the_hint(tmp_path: Path) -> None:
+    path = _write(tmp_path, _TOML)
+    with pytest.raises(LookupError, match="set ETL_ENVIRONMENT to one of them"):
+        read_environment_section(str(path), "qa", env_var_hint="ETL_ENVIRONMENT")
+
+
+def test_read_text_from_package_resource_and_missing_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    package = tmp_path / "contoso_envs"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "environments.toml").write_text(_TOML, encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    section = read_environment_section("contoso_envs:environments.toml", "prod")
+    assert section.file == "contoso_envs:environments.toml"
+    assert "warehouse" in section.sources
+
+    with pytest.raises(FileNotFoundError, match=r"CONTOSO_ENVIRONMENTS=contoso_missing_pkg:environments\.toml"):
+        read_environment_text("contoso_missing_pkg:environments.toml", label="CONTOSO_ENVIRONMENTS")
+    with pytest.raises(FileNotFoundError, match=r"no missing\.toml in package contoso_envs"):
+        read_environment_text("contoso_envs:missing.toml")
+    with pytest.raises(FileNotFoundError, match="there is no file"):
+        read_environment_text("missing.toml", relative_to=tmp_path)
+
+
+def test_windows_drive_letter_is_a_path_not_a_package() -> None:
+    with pytest.raises(FileNotFoundError, match="there is no file"):
+        read_environment_text("C:\\contoso\\environments.toml")
+
+
+def test_substitute_env_vars_is_recursive_and_names_missing_vars() -> None:
+    value = {"conn": "Server=${HOST};Pwd=${PWD_X}", "list": ["${HOST}"], "tuple": ("${HOST}",), "port": 1433}
+    environ = {"HOST": "db.contoso.com", "PWD_X": "s3cret"}
+    assert substitute_env_vars(value, where="test", environ=environ) == {"conn": "Server=db.contoso.com;Pwd=s3cret", "list": ["db.contoso.com"], "tuple": ("db.contoso.com",), "port": 1433}
+    with pytest.raises(LookupError, match=r"test needs \$\{PWD_X\}"):
+        substitute_env_vars(value, where="test", environ={"HOST": "h"})

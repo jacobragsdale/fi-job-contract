@@ -1,0 +1,64 @@
+# fi-job-contract
+
+Stdlib-only execution, termination-log, manifest, business-calendar, and alert-formatting contract shared across
+`etl-framework`, `trellis`, and orchestrator adapters (Airflow 3 on AKS, Control-M, Kubernetes Jobs, or Dagster).
+
+## Zero dependencies by design
+
+`fi-job-contract` has **zero runtime dependencies** and supports Python 3.12+ so it can be installed cleanly into
+Airflow 3 worker/triggerer images, `etl-framework`, and `trellis` without version conflicts.
+
+## Modules
+
+The package has two layers. `import-linter` (`uv run lint-imports`) enforces that the wire layer never imports the
+orchestrator-helper layer.
+
+**Wire layer** — what jobs write and orchestrators read:
+
+- `exit_codes.py` — Unified exit codes (`0..7`), `Outcome`, `SideEffects`, open `Framework`/`Phase` strings, `KNOWN_PHASES`
+- `status.py` — `TerminationStatus` schema v1 and atomic single-write `/dev/termination-log` writer/parser
+- `manifest.py` — Flat, orchestrator-agnostic `manifest.json` schema v2 (`RepoManifest`, `JobManifest`), strict
+  `load_manifest` and per-job fault-tolerant `load_manifest_partial`
+- `assets.py` — Asset names, `fi://` URIs, and `AssetRef` (`parse_declared_asset`, `table_asset_uri`, `model_asset_uri`)
+- `meta.py` — Operational metadata: `OwnerSpec`, `SlaSpec`, `RunbookSpec`, `MetaSpec`, `Tier`
+- `env_secrets.py` — Fail-closed `${VAR}` classifier (`is_secret_var`, `extract_env_vars`) for ConfigMap vs Secret
+- `environments.py` — Strict reader for the shared `environments.toml` dialect (`read_environment_section`,
+  `resolve_environments_location`, `substitute_env_vars`)
+
+**Orchestrator-helper layer** — pure logic built on the wire layer:
+
+- `classification.py` — Pure Kubernetes/AKS pod failure classifier (`classify_pod`)
+- `calendar.py` — Pure US fixed-income business-day calendar (`BusinessCalendar`, `us_bond_holidays`, `us_bond_early_closes`)
+- `alerts.py` — Pure alert payload and Slack Block Kit / Email / morning-digest formatters
+
+## Compatibility rules
+
+Versioning is readers-first: a reader must support a shape before any writer emits it.
+
+- `TerminationStatus` and manifest readers check `schema_version` (and the manifest's `contract_version`) strictly
+  and reject unknown versions.
+- Within a version, unknown keys are ignored, so additive fields never break older readers.
+- `framework`, `phase`, `compute_profile`, `partitioning`, and `date_arg` are open non-empty strings. A status with a
+  phase outside `KNOWN_PHASES` is accepted, but `side_effects="none"` is read as `"unknown"` so nothing is
+  auto-retried on a phase the reader does not understand.
+- Golden payloads in `tests/fixtures/` pin the v1 status and v2 manifest wire formats.
+
+## environments.toml
+
+`read_environment_section` accepts only `snapshot_root`, `sources`, `destinations`, `alerting`, `data`, `provider`,
+and `providers` in an `[environments.<name>]` section; any other key raises. The file location resolves from an
+explicit argument, then `FI_ENVIRONMENTS`, then framework-specific variables such as `ETL_ENVIRONMENTS` or
+`TRELLIS_ENVIRONMENTS`. It may be a path or `package:resource.toml`.
+
+## Secret classification
+
+`is_secret_var` treats every `${VAR}` as a secret unless it is allowlisted by the caller or matches a known-safe name,
+suffix, or config key, and neither the variable nor its key path contains a sensitive indicator such as `PWD`, `DSN`,
+`CONN`, `KEY`, or `WEBHOOK`. Sensitive indicators always win.
+
+## Calendar note
+
+SIFMA recommends a 12:00 PM ET early close, not a full closure, when Good Friday is the first Friday of April (the
+usual BLS Employment Situation release day, e.g. 2023-04-07 and 2026-04-03). Those days are business days and appear
+in `us_bond_early_closes`. Use `BusinessCalendar(extra_holidays=..., excluded_holidays=...)` to correct the calendar
+if SIFMA or BLS deviates.

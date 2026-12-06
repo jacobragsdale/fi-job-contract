@@ -1,0 +1,56 @@
+{
+  "schema_version": "2",
+  "contract_version": 1,
+  "framework": "etl-framework",
+  "framework_version": "0.2.0",
+  "repo": "contoso-pricing-etl",
+  "environment": "prod",
+  "jobs": [
+    {
+      "name": "prep_prices",
+      "framework": "etl-framework",
+      "module": "jobs.prep_prices.job",
+      "image": "contoso.azurecr.io/pricing-etl@sha256:deadbeef",
+      "args": ["run", "prep_prices", "--publish"],
+      "partitioning": "daily",
+      "date_arg": "--as-of",
+      "schedule": "0 6 * * 1-5",
+      "consumes": [],
+      "produces": [{ "name": "prices_eod", "uri": "fi://datasets/prices_eod" }],
+      "retry_safe": true,
+      "compute_profile": "small",
+      "timeout_minutes": 30,
+      "sources": ["vendor_prices"],
+      "destinations": ["warehouse"],
+      "required_env_vars": ["ETL_ENVIRONMENT"],
+      "required_secrets": ["WAREHOUSE_CONNECTION_STRING"],
+      "meta": {
+        "owner": { "team": "Contoso Fixed Income", "primary": "alice", "backup": null, "slack": "#contoso-alerts", "email": [] },
+        "tier": "critical",
+        "sla": { "deadline": "06:45:00", "timezone": "America/New_York", "warn_before_minutes": 15 },
+        "runbook": { "impact": "Morning pricing delayed.", "upstream": "", "steps": ["Inspect snapshot."], "url": null },
+        "blast_radius": ["prices_eod"]
+      }
+    },
+    {
+      "name": "taxable_sma",
+      "framework": "trellis",
+      "module": "models.sma.model",
+      "image": null,
+      "args": ["run", "taxable_sma"],
+      "partitioning": "daily",
+      "date_arg": "--as-of",
+      "schedule": null,
+      "consumes": ["prices_eod"],
+      "produces": [{ "name": "sma_targets", "uri": "fi://trellis/taxable_sma/targets" }],
+      "retry_safe": false,
+      "compute_profile": "optimizer",
+      "timeout_minutes": null,
+      "sources": [],
+      "destinations": [],
+      "required_env_vars": [],
+      "required_secrets": [],
+      "meta": null
+    }
+  ]
+}
