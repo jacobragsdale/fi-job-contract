@@ -1,6 +1,6 @@
 # fi-job-contract
 
-Stdlib-only execution, termination-log, manifest, business-calendar, and alert-formatting contract shared across
+Stdlib-only execution, termination-log, manifest, MSSQL connection, business-calendar, and alert-formatting contract shared across
 `etl-framework`, `trellis`, and orchestrator adapters (Airflow 3 on AKS, Control-M, Kubernetes Jobs, or Dagster).
 
 ## Zero dependencies by design
@@ -24,6 +24,8 @@ orchestrator-helper layer.
 - `env_secrets.py` — Fail-closed `${VAR}` classifier (`is_secret_var`, `extract_env_vars`) for ConfigMap vs Secret
 - `environments.py` — Strict reader for the shared `environments.toml` dialect (`read_environment_section`,
   `resolve_environments_location`, `substitute_env_vars`)
+- `connections.py` — Canonical, secure-by-default MSSQL connection strings from structured config
+  (`build_mssql_connection_string`, `resolve_mssql_connection_string`, `describe_mssql_target`, `quote_odbc_value`)
 
 **Orchestrator-helper layer** — pure logic built on the wire layer:
 
@@ -49,6 +51,32 @@ Versioning is readers-first: a reader must support a shape before any writer emi
 and `providers` in an `[environments.<name>]` section; any other key raises. The file location resolves from an
 explicit argument, then `FI_ENVIRONMENTS`, then framework-specific variables such as `ETL_ENVIRONMENTS` or
 `TRELLIS_ENVIRONMENTS`. It may be a path or `package:resource.toml`.
+
+## MSSQL connections
+
+Key Vault holds credentials only, never a whole connection string. A source names its target in structured keys, and
+`resolve_mssql_connection_string` builds the ODBC string after `${VAR}` substitution:
+
+```toml
+[environments.prod.sources.warehouse]
+kind = "mssql"
+server = "sql.contoso.com"
+database = "warehouse"
+# port, auth ("entra" | "sql" | "integrated"), encrypt ("yes" | "strict" | "no"), trust_server_certificate, options
+
+[environments.prod.sources.warehouse.write]
+user = "etl_writer"
+password = "${WAREHOUSE_WRITE_PWD}"
+```
+
+- Defaults are secure: `Encrypt=yes` and `TrustServerCertificate=no`. With no `user` or `password`, `auth` is Entra
+  (`Authentication=ActiveDirectoryDefault`); with them it is SQL auth, which needs both.
+- A nested block such as `write` passes its source as `parent` and inherits `server`, `database`, `port`, `encrypt`,
+  `trust_server_certificate`, and `options`, never credentials. A block with no connection keys resolves to its parent.
+- Every value is ODBC-escaped, and NUL, CR, and LF are rejected. `options` adds driver keys such as `ApplicationName`
+  or `Driver`, but a key that would override the target, credentials, or TLS settings (`Encrypt`, `PWD`, ...) raises.
+- The legacy `connection_string` key still works, but a table that sets it alongside any structured key raises.
+- `describe_mssql_target` gives `"<server>, database <database>"` for logs and errors, without credentials.
 
 ## Secret classification
 

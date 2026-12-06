@@ -1,7 +1,7 @@
 [project]
 name = "fi-job-contract"
-version = "0.2.0"
-description = "Stdlib-only execution, termination-log, manifest, calendar, and alerting contract shared across ETL jobs, Trellis models, and orchestrators"
+version = "0.3.0"
+description = "Stdlib-only execution, termination-log, manifest, MSSQL connection, calendar, and alerting contract shared across ETL jobs, Trellis models, and orchestrators"
 readme = "README.md"
 authors = [{ name = "Jacob Ragsdale", email = "jacobragsdale@pm.me" }]
 license = "MIT"
@@ -88,6 +88,7 @@ source_modules = [
     "fi_job_contract.env_secrets",
     "fi_job_contract.environments",
     "fi_job_contract.manifest",
+    "fi_job_contract.connections",
 ]
 forbidden_modules = [
     "fi_job_contract.classification",

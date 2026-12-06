@@ -1,9 +1,10 @@
-"""Stdlib-only execution, termination-log, manifest, calendar, and alert contract for batch jobs."""
+"""Stdlib-only execution, termination-log, manifest, MSSQL connection, calendar, and alert contract for batch jobs."""
 
 from fi_job_contract.alerts import AlertEvent, AlertPayload, AlertSeverity, DigestSummary, format_email_html, format_email_text, format_morning_digest, format_slack_payload, missing_sla_jobs
 from fi_job_contract.assets import ASSET_NAME_RE, ASSET_URI_SCHEME, AssetRef, model_asset_uri, normalize_asset_name, parse_declared_asset, table_asset_uri, validate_asset_name, validate_asset_uri
 from fi_job_contract.calendar import BusinessCalendar, us_bond_early_closes, us_bond_holidays
 from fi_job_contract.classification import Action, PodState, Verdict, classify_pod
+from fi_job_contract.connections import MSSQL_STRUCTURED_KEYS, MssqlAuth, MssqlEncrypt, build_mssql_connection_string, describe_mssql_target, quote_odbc_value, resolve_mssql_connection_string
 from fi_job_contract.env_secrets import SAFE_NON_SECRET_KEYS, SAFE_NON_SECRET_SUFFIXES, SAFE_NON_SECRET_VARS, SENSITIVE_INDICATORS, VAR_PATTERN, extract_env_vars, is_secret_var
 from fi_job_contract.environments import (
     DESTINATION_KINDS,
@@ -64,7 +65,7 @@ from fi_job_contract.status import (
     write_status,
 )
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "ASSET_NAME_RE",
@@ -87,6 +88,7 @@ __all__ = [
     "KNOWN_PHASES",
     "MANIFEST_SCHEMA_VERSION",
     "MAX_TERMINATION_BYTES",
+    "MSSQL_STRUCTURED_KEYS",
     "OUTCOME_TO_EXIT_CODE",
     "SAFE_NON_SECRET_KEYS",
     "SAFE_NON_SECRET_SUFFIXES",
@@ -115,6 +117,8 @@ __all__ = [
     "JobManifest",
     "ManifestJobError",
     "MetaSpec",
+    "MssqlAuth",
+    "MssqlEncrypt",
     "Outcome",
     "Owner",
     "OwnerSpec",
@@ -132,7 +136,9 @@ __all__ = [
     "Tier",
     "Verdict",
     "__version__",
+    "build_mssql_connection_string",
     "classify_pod",
+    "describe_mssql_target",
     "dump_manifest",
     "extract_env_vars",
     "format_email_html",
@@ -147,9 +153,11 @@ __all__ = [
     "normalize_asset_name",
     "parse_declared_asset",
     "parse_termination_status",
+    "quote_odbc_value",
     "read_environment_section",
     "read_environment_text",
     "resolve_environments_location",
+    "resolve_mssql_connection_string",
     "resolve_status_path",
     "substitute_env_vars",
     "table_asset_uri",
