@@ -25,6 +25,13 @@ kind = "contoso_adapters.snowflake:SnowflakeSource"
 kind = "mssql-table"
 table = "staging.targets"
 
+[environments.prod.destinations.local_dev]
+kind = "parquet-table"
+root = "local_tables"
+
+[environments.prod.destinations.skipped]
+kind = "noop"
+
 [environments.prod.alerting.notifiers.slack]
 kind = "slack"
 webhook_url = "${SLACK_WEBHOOK_URL}"

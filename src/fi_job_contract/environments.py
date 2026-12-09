@@ -23,8 +23,9 @@ from fi_job_contract.env_secrets import VAR_PATTERN
 FI_ENVIRONMENTS_ENV = "FI_ENVIRONMENTS"
 FI_ENVIRONMENT_ENV = "FI_ENVIRONMENT"
 SOURCE_KINDS: frozenset[str] = frozenset({"mssql", "oracle", "file", "http"})
-DESTINATION_KINDS: frozenset[str] = frozenset({"mssql", "oracle", "file", "http", "mssql-table"})
-"""`mssql-table` is the legacy trellis spelling of `mssql`. A kind containing `:` names a `package.module:ClassName` adapter."""
+DESTINATION_KINDS: frozenset[str] = frozenset({"mssql", "oracle", "file", "http", "mssql-table", "parquet-table", "noop"})
+"""`mssql-table` is the legacy trellis spelling of `mssql`; `parquet-table` is a dev-only table store; `noop` skips
+delivery explicitly. A kind containing `:` names a `package.module:ClassName` adapter."""
 ENVIRONMENT_SECTION_KEYS: frozenset[str] = frozenset({"snapshot_root", "sources", "destinations", "alerting", "data", "provider", "providers"})
 
 _PACKAGE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$")
