@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fi-job-contract in pictures</title>
+<link rel="stylesheet" href="page.css">
+</head>
+<body id="start">
+<div class="shell">
+
+<nav class="rail" aria-label="Sections">
+<a class="brand" href="#start">fi-job-contract <span>in pictures</span></a>
+<div class="toc" id="toc">
+<a href="#execution">Execution lifecycle</a>
+<a href="#classification">Exit codes and pods</a>
+<a href="#layers">Two-layer boundary</a>
+<a href="#manifest">Manifest and assets</a>
+<i></i>
+<a href="#secrets">Secrets and environments</a>
+<a href="#connections">MSSQL connections</a>
+<a href="#calendar_alerts">Calendar and alerts</a>
+<a href="#checks">Fixtures and checks</a>
+</div>
+<ul class="key" aria-label="Colour key"></ul>
+</nav>
+
+<main>
+<header>
+<p class="ver">fi-job-contract 0.3.0</p>
+<h1>fi-job-contract in pictures</h1>
+<p class="lede">Batch jobs, optimization models, and orchestrator adapters share this contract for Python 3.12 and newer. It has zero runtime dependencies and imports no orchestrator SDKs or HTTP clients. Eleven standard-library modules split into a wire layer that jobs write and an orchestrator-helper layer that reads those payloads.</p>
+<ul class="key" aria-label="Colour key">
+<li data-role="wire">Wire layer</li>
+<li data-role="helper">Orchestrator-helper layer</li>
+<li data-role="artifact">Payloads and config on disk</li>
+<li data-role="bad">Failed, rejected, or blocked</li>
+</ul>
+</header>
+
+<section id="execution">
+<h2>Execution lifecycle</h2>
+<p>A repository emits <code>manifest.json</code> at build or deploy time, and an orchestrator adapter loads that manifest to schedule runs. At runtime each job process reads <code>environments.toml</code>, writes phase updates to <code>/dev/termination-log</code> in one <code>os.write()</code> call, and exits with a code from 0 through 7. The adapter then classifies the pod and formats alerts with pure Python helpers. Select a step to see what happens at each stage.</p>
+<figure class="fig gap">
+<div class="fig-bar"><span class="t"></span><button class="btn" data-go="back">Back</button><button class="btn" data-go="next">Next</button><button class="btn" data-go="play">Play</button></div>
+<div class="fig-body"><div id="execfig"></div></div>
+<figcaption></figcaption>
+</figure>
+</section>
+
+<section id="classification">
+<h2>Exit codes and pod classification</h2>
+<p><code>classify_pod</code> reads a <code>PodState</code> snapshot and a job's <code>retry_safe</code> flag, then evaluates ten rules in order from cluster disruption to container resource limits to application exit codes. Soft exit codes 3, 4, and 7 trigger reschedule, retry, or warning-success only when backed by a valid matching <code>phase="done"</code> termination payload. Choose a preset or change any field to see which rule matches.</p>
+<figure class="fig gap">
+<div class="fig-bar"><span class="t">Pod failure classifier</span><div class="chips" id="cls-presets"></div></div>
+<div class="fig-sub">
+<div class="ctrl-grid">
+<label class="ctrl-check"><input type="checkbox" id="cls-vanished"><span>Pod vanished (404)</span></label>
+<label class="ctrl-check"><input type="checkbox" id="cls-disruption"><span>DisruptionTarget=True</span></label>
+<label class="ctrl-check"><input type="checkbox" id="cls-has-status"><span>Has termination log</span></label>
+<label class="ctrl-check"><input type="checkbox" id="cls-retry-safe"><span>Job is retry_safe</span></label>
+<label class="ctrl"><span>pod_reason</span>
+<select id="cls-pod-reason">
+<option value="">(none)</option>
+<option value="Evicted">Evicted</option>
+</select>
+</label>
+<label class="ctrl"><span>waiting_reason</span>
+<select id="cls-waiting">
+<option value="">(none)</option>
+<option value="ImagePullBackOff">ImagePullBackOff</option>
+<option value="ErrImagePull">ErrImagePull</option>
+<option value="CreateContainerConfigError">CreateContainerConfigError</option>
+<option value="CreateContainerError">CreateContainerError</option>
+<option value="InvalidImageName">InvalidImageName</option>
+</select>
+</label>
+<label class="ctrl"><span>terminated_reason</span>
+<select id="cls-terminated">
+<option value="">(none)</option>
+<option value="Completed">Completed</option>
+<option value="Error">Error</option>
+<option value="OOMKilled">OOMKilled</option>
+</select>
+</label>
+<label class="ctrl"><span>exit_code</span>
+<select id="cls-exit">
+<option value="">(none)</option>
+<option value="0">0 (OK)</option>
+<option value="1">1 (ERROR)</option>
+<option value="2">2 (USAGE)</option>
+<option value="3">3 (NOT_READY)</option>
+<option value="4">4 (UNAVAILABLE)</option>
+<option value="5">5 (INVALID_DATA)</option>
+<option value="6">6 (PARTIAL_PUBLISH)</option>
+<option value="7">7 (PARTIAL_REJECTED)</option>
+<option value="137">137 (SIGKILL)</option>
+<option value="143">143 (SIGTERM)</option>
+</select>
+</label>
+<label class="ctrl"><span>status.phase</span>
+<select id="cls-phase">
+<option value="started">started</option>
+<option value="loaded">loaded</option>
+<option value="publishing">publishing</option>
+<option value="done">done</option>
+<option value="validating">validating (unknown)</option>
+</select>
+</label>
+<label class="ctrl"><span>status.outcome</span>
+<select id="cls-outcome">
+<option value="">(none)</option>
+<option value="ok">ok</option>
+<option value="error">error</option>
+<option value="usage">usage</option>
+<option value="not_ready">not_ready</option>
+<option value="unavailable">unavailable</option>
+<option value="invalid_data">invalid_data</option>
+<option value="partial_publish">partial_publish</option>
+<option value="partial_rejected">partial_rejected</option>
+</select>
+</label>
+<label class="ctrl"><span>status.side_effects</span>
+<select id="cls-side-effects">
+<option value="none">none</option>
+<option value="partial">partial</option>
+<option value="committed">committed</option>
+<option value="unknown">unknown</option>
+</select>
+</label>
+</div>
+</div>
+<div class="fig-body">
+<div class="verdict-grid">
+<div class="panel-card" id="cls-verdict"></div>
+<div class="panel-card" id="cls-status"></div>
+</div>
+</div>
+</figure>
+
+<h3>Unified exit codes</h3>
+<p>Every job framework maps its outcomes to the same eight POSIX exit codes in <code>exit_codes.py</code>.</p>
+<div class="scroll gap">
+<table class="cards" id="exit-codes-table">
+<thead><tr><th>Code</th><th>Enum</th><th>Outcome</th><th>Soft outcome</th><th>Action</th><th>Rule</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+</section>
+
+<section id="layers">
+<h2>Two-layer boundary</h2>
+<p>The package splits eleven modules into two layers. Eight wire-layer modules define what jobs write and orchestrators read, and three helper modules add pure classification, calendar, and alert logic on top. <code>uv run lint-imports</code> forbids any wire-layer module from importing the helper layer. Select a module to inspect its internal dependencies and exports.</p>
+<figure class="fig gap">
+<div class="fig-bar"><span class="t">Module map</span><button class="chip" id="layer-show-all" aria-pressed="false">Show boundary overview</button></div>
+<div class="fig-body"><div id="layer-map"></div></div>
+<figcaption class="cap-fit"></figcaption>
+</figure>
+</section>
+
+<section id="manifest">
+<h2>Flat v2 manifest and asset URIs</h2>
+<p>Repositories emit a flat, orchestrator-agnostic <code>manifest.json</code> with <code>schema_version = "2"</code> and <code>contract_version = 1</code>. Readers check both version fields strictly, ignore unknown additive keys within a version, and accept open non-empty strings for <code>framework</code>, <code>compute_profile</code>, <code>partitioning</code>, and <code>date_arg</code>. Select a scenario to inspect how <code>load_manifest</code> and <code>load_manifest_partial</code> handle each shape.</p>
+<figure class="fig gap">
+<div class="fig-bar"><span class="t">Schema compatibility</span><div class="chips" id="man-presets"></div></div>
+<div class="fig-body"><div id="man-view"></div></div>
+<figcaption class="cap-fit"></figcaption>
+</figure>
+
+<h3>Logical asset names and URIs</h3>
+<p>Consumers reference logical asset names while producers record current locations as validated <code>fi://</code> URIs in <code>assets.py</code>.</p>
+<div class="scroll gap">
+<table class="cards" id="assets-table">
+<thead><tr><th>Call</th><th>Result</th><th>Rule</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+</section>
+
+<section id="secrets">
+<h2>Secret classification and environments.toml</h2>
+<p><code>env_secrets.is_secret_var</code> splits <code>${VAR}</code> references into ConfigMap environment variables and Secrets. It fails closed, so an unrecognized variable becomes a Secret unless it is explicitly allowlisted or matches a safe name, suffix, or leaf key with no sensitive indicator in its name or key path. Choose a preset or type a variable name and key path to trace all four checks.</p>
+<figure class="fig gap">
+<div class="fig-bar"><span class="t">Fail-closed ${VAR} classifier</span><div class="chips" id="sec-presets"></div></div>
+<div class="fig-sub">
+<div class="ctrl-grid">
+<label class="ctrl"><span>Variable name</span><input type="text" id="sec-var" value="API_KEY_HOST"></label>
+<label class="ctrl"><span>Config key_path</span><input type="text" id="sec-path" value="sources.api.host"></label>
+<label class="ctrl-check"><input type="checkbox" id="sec-allow"><span>In extra_non_secret_vars</span></label>
+</div>
+</div>
+<div class="fig-body"><div id="sec-result"></div></div>
+<figcaption class="cap-fit"></figcaption>
+</figure>
+
+<h3>Resolving environments.toml</h3>
+<p><code>environments.py</code> locates the TOML file in a fixed precedence order, validates section keys strictly, and keeps <code>${VAR}</code> placeholders intact until a framework opens a source or destination.</p>
+<ol class="strip gap" id="env-res-strip"></ol>
+</section>
+
+<section id="connections">
+<h2>MSSQL connections</h2>
+<p>Key Vault holds credentials such as <code>${WAREHOUSE_WRITE_PWD}</code> rather than whole connection strings. <code>resolve_mssql_connection_string</code> builds canonical ODBC strings from structured <code>environments.toml</code> tables with <code>Encrypt=yes</code> and <code>TrustServerCertificate=no</code> by default, blocks fourteen reserved override keys in <code>options</code>, and never inherits credentials into nested blocks. Select a configuration to see the emitted ODBC string or validation error.</p>
+<figure class="fig gap">
+<div class="fig-bar"><span class="t">MSSQL connection builder</span><div class="chips" id="conn-presets"></div></div>
+<div class="fig-body"><div id="conn-view"></div></div>
+<figcaption></figcaption>
+</figure>
+</section>
+
+<section id="calendar_alerts">
+<h2>US bond calendar and alert formatters</h2>
+<p>The helper layer includes a pure US SIFMA fixed-income calendar for computing <code>--as-of</code> partition dates and pure formatters for incident alerts and morning digests. The bond market closes on Columbus Day and Veterans Day, and stays open until 12:00 PM ET when Good Friday is the first Friday of April. Select a year to inspect closures, then switch alert formats below.</p>
+<figure class="fig gap" id="cal-fig">
+<div class="fig-bar"><span class="t">US SIFMA bond calendar</span><div class="seg" id="cal-years"></div></div>
+<div class="fig-body"><div id="cal-body"></div></div>
+<figcaption class="cap-fit"></figcaption>
+</figure>
+
+<figure class="fig gap" id="alert-fig">
+<div class="fig-bar"><span class="t">Alert and morning-digest formatters</span><div class="chips" id="alert-views"></div></div>
+<div class="fig-body"><div id="alert-body"></div></div>
+<figcaption class="cap-fit"></figcaption>
+</figure>
+</section>
+
+<section id="checks">
+<h2>Golden fixtures and verification ladder</h2>
+<p>Wire formats are pinned by golden JSON fixtures under <code>tests/fixtures/</code> and checked alongside import boundaries, strict typing, formatting, and randomized unit tests.</p>
+<div class="scroll gap">
+<table class="cards" id="checks-table">
+<thead><tr><th>Check</th><th>Runs on</th><th>Proves</th><th>Leaves unproven</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+</section>
+
+<footer></footer>
+</main>
+</div>
+<script src="facts.js"></script>
+<script src="kit.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

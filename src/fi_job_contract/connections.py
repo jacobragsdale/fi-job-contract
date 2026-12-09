@@ -21,7 +21,7 @@ import re
 from collections.abc import Mapping
 from typing import Literal
 
-type MssqlAuth = Literal["entra", "sql", "integrated"]
+type MssqlAuth = Literal["entra", "entra_msi", "entra_interactive", "entra_device_code", "entra_integrated", "sql", "integrated"]
 type MssqlEncrypt = Literal["yes", "strict", "no"]
 
 MSSQL_STRUCTURED_KEYS: frozenset[str] = frozenset({"server", "database", "port", "auth", "user", "password", "encrypt", "trust_server_certificate", "options"})
@@ -30,7 +30,24 @@ MSSQL_STRUCTURED_KEYS: frozenset[str] = frozenset({"server", "database", "port",
 _CONNECTION_STRING_KEY = "connection_string"
 _INHERITED_KEYS: frozenset[str] = frozenset({"server", "database", "port", "encrypt", "trust_server_certificate", "options"})
 """Keys a nested block (such as `write`) takes from its parent. Credentials (`auth`, `user`, `password`) never inherit."""
-_AUTH_BY_NAME: dict[str, MssqlAuth] = {"entra": "entra", "sql": "sql", "integrated": "integrated"}
+_AUTH_BY_NAME: dict[str, MssqlAuth] = {
+    "entra": "entra",
+    "entra_msi": "entra_msi",
+    "entra_interactive": "entra_interactive",
+    "entra_device_code": "entra_device_code",
+    "entra_integrated": "entra_integrated",
+    "sql": "sql",
+    "integrated": "integrated",
+}
+_ENTRA_AUTHENTICATION: dict[str, str] = {
+    "entra": "ActiveDirectoryDefault",
+    "entra_msi": "ActiveDirectoryMSI",
+    "entra_interactive": "ActiveDirectoryInteractive",
+    "entra_device_code": "ActiveDirectoryDeviceCode",
+    "entra_integrated": "ActiveDirectoryIntegrated",
+}
+"""The ODBC `Authentication` value of each Entra mode. `entra` (`ActiveDirectoryDefault`) walks a credential chain,
+which on an Azure VM or Citrix VDI tries IMDS before the Azure CLI; an explicit mode skips the chain."""
 _ENCRYPT_BY_NAME: dict[str, MssqlEncrypt] = {"yes": "yes", "strict": "strict", "no": "no"}
 _BOOL_BY_NAME: dict[str, bool] = {"true": True, "yes": True, "false": False, "no": False}
 _RESERVED_OPTION_KEYS: frozenset[str] = frozenset(
@@ -71,8 +88,10 @@ def build_mssql_connection_string(  # noqa: PLR0913 -- structured MSSQL connecti
 ) -> str:
     """An MSSQL ODBC connection string, secure by default (`Encrypt=yes;TrustServerCertificate=no`).
 
-    `auth` defaults to `"sql"` when `user` or `password` is given, else `"entra"` (`ActiveDirectoryDefault`).
-    `"entra"` and `"integrated"` reject a `user` or `password`; `"sql"` requires both. `port` is appended as
+    `auth` defaults to `"sql"` when `user` or `password` is given, else `"entra"` (`ActiveDirectoryDefault`). The
+    explicit Entra modes `"entra_msi"`, `"entra_interactive"`, `"entra_device_code"`, and `"entra_integrated"` map to
+    `ActiveDirectoryMSI`, `ActiveDirectoryInteractive`, `ActiveDirectoryDeviceCode`, and `ActiveDirectoryIntegrated`.
+    Every Entra mode and `"integrated"` reject a `user` or `password`; `"sql"` requires both. `port` is appended as
     `server,port` unless `server` already names one. `options` adds driver keys such as `ApplicationName`, and
     rejects any key that would override the target, credentials, or TLS settings.
     """
@@ -127,7 +146,7 @@ def _auth_parts(auth: MssqlAuth | None, *, user: str | None, password: str | Non
         raise ValueError(msg)
     if resolved == "integrated":
         return [("Trusted_Connection", "yes")]
-    return [("Authentication", "ActiveDirectoryDefault")]
+    return [("Authentication", _ENTRA_AUTHENTICATION[resolved])]
 
 
 def _option_parts(options: Mapping[str, str] | None) -> list[tuple[str, str]]:

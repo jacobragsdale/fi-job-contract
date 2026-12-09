@@ -42,6 +42,39 @@ def test_entra_rejects_credentials(user: str | None, password: str | None) -> No
         build_mssql_connection_string("sql.contoso.com", "warehouse", auth="entra", user=user, password=password)
 
 
+@pytest.mark.parametrize(
+    ("auth", "authentication"),
+    [
+        ("entra", "ActiveDirectoryDefault"),
+        ("entra_msi", "ActiveDirectoryMSI"),
+        ("entra_interactive", "ActiveDirectoryInteractive"),
+        ("entra_device_code", "ActiveDirectoryDeviceCode"),
+        ("entra_integrated", "ActiveDirectoryIntegrated"),
+    ],
+)
+def test_explicit_entra_modes(auth: MssqlAuth, authentication: str) -> None:
+    expected = f"Server=sql.contoso.com;Database=warehouse;Authentication={authentication};{_SECURE_TAIL}"
+    assert build_mssql_connection_string("sql.contoso.com", "warehouse", auth=auth) == expected
+    assert resolve_mssql_connection_string({"server": "sql.contoso.com", "database": "warehouse", "auth": auth}) == expected
+
+
+@pytest.mark.parametrize("auth", ["entra_msi", "entra_interactive", "entra_device_code", "entra_integrated"])
+@pytest.mark.parametrize(("user", "password"), [("etl", None), (None, "s3cret"), ("etl", "s3cret")])
+def test_explicit_entra_modes_reject_credentials(auth: MssqlAuth, user: str | None, password: str | None) -> None:
+    with pytest.raises(ValueError, match="does not take a user or password"):
+        build_mssql_connection_string("sql.contoso.com", "warehouse", auth=auth, user=user, password=password)
+    config: dict[str, object] = {"server": "sql.contoso.com", "database": "warehouse", "auth": auth, "user": user, "password": password}
+    with pytest.raises(ValueError, match="does not take a user or password"):
+        resolve_mssql_connection_string(config)
+
+
+def test_explicit_entra_mode_in_write_block_is_not_inherited() -> None:
+    parent: dict[str, object] = {"server": "sql.contoso.com", "database": "warehouse", "auth": "entra_msi"}
+    write: dict[str, object] = {"user": "etl_writer", "password": "s3cret"}
+    assert resolve_mssql_connection_string(write, parent=parent) == f"Server=sql.contoso.com;Database=warehouse;UID=etl_writer;PWD=s3cret;{_SECURE_TAIL}"
+    assert "ActiveDirectoryMSI" in resolve_mssql_connection_string({}, parent=parent)
+
+
 def test_sql_auth_inferred_and_explicit() -> None:
     expected = f"Server=sql.contoso.com;Database=warehouse;UID=etl;PWD=s3cret;{_SECURE_TAIL}"
     assert build_mssql_connection_string("sql.contoso.com", "warehouse", user="etl", password="s3cret") == expected  # noqa: S106 -- synthetic test credential

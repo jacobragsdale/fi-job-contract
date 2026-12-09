@@ -62,7 +62,7 @@ Key Vault holds credentials only, never a whole connection string. A source name
 kind = "mssql"
 server = "sql.contoso.com"
 database = "warehouse"
-# port, auth ("entra" | "sql" | "integrated"), encrypt ("yes" | "strict" | "no"), trust_server_certificate, options
+# port, auth ("entra" | "entra_msi" | "entra_interactive" | "entra_device_code" | "entra_integrated" | "sql" | "integrated"), encrypt ("yes" | "strict" | "no"), trust_server_certificate, options
 
 [environments.prod.sources.warehouse.write]
 user = "etl_writer"
@@ -71,6 +71,10 @@ password = "${WAREHOUSE_WRITE_PWD}"
 
 - Defaults are secure: `Encrypt=yes` and `TrustServerCertificate=no`. With no `user` or `password`, `auth` is Entra
   (`Authentication=ActiveDirectoryDefault`); with them it is SQL auth, which needs both.
+- The explicit Entra modes skip `ActiveDirectoryDefault`'s credential chain: `entra_msi` (`ActiveDirectoryMSI`, pods
+  and VMs with a managed identity), `entra_interactive` (`ActiveDirectoryInteractive`, desktops and Citrix VDIs, where
+  the chain would try IMDS before the Azure CLI), `entra_device_code` (`ActiveDirectoryDeviceCode`), and
+  `entra_integrated` (`ActiveDirectoryIntegrated`). Like `entra` and `integrated`, each rejects `user` and `password`.
 - A nested block such as `write` passes its source as `parent` and inherits `server`, `database`, `port`, `encrypt`,
   `trust_server_certificate`, and `options`, never credentials. A block with no connection keys resolves to its parent.
 - Every value is ODBC-escaped, and NUL, CR, and LF are rejected. `options` adds driver keys such as `ApplicationName`
