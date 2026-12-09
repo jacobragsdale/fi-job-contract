@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from fi_job_contract import FI_ENVIRONMENTS_ENV, read_environment_section, read_environment_text, resolve_environments_location, substitute_env_vars
+from fi_job_contract import FI_ENVIRONMENTS_ENV, read_environment_section, read_environment_text, resolve_environments_location, resolve_snapshot_root, substitute_env_vars
 
 _TOML = """
 [environments.prod]
@@ -117,3 +117,29 @@ def test_substitute_env_vars_is_recursive_and_names_missing_vars() -> None:
     assert substitute_env_vars(value, where="test", environ=environ) == {"conn": "Server=db.contoso.com;Pwd=s3cret", "list": ["db.contoso.com"], "tuple": ("db.contoso.com",), "port": 1433}
     with pytest.raises(LookupError, match=r"test needs \$\{PWD_X\}"):
         substitute_env_vars(value, where="test", environ={"HOST": "h"})
+
+
+def test_substitute_env_vars_names_every_missing_var_once() -> None:
+    value = {"user": "${WRITE_USER}", "password": "${WRITE_PWD}", "again": ["${WRITE_PWD}"]}
+    with pytest.raises(LookupError, match=r"warehouse.write needs \$\{WRITE_USER\}, \$\{WRITE_PWD\}, which are not set"):
+        substitute_env_vars(value, where="warehouse.write", environ={})
+
+
+def test_substitute_env_vars_skip_keys_keeps_write_block_unresolved() -> None:
+    source = {"server": "${HOST}", "write": {"user": "etl_writer", "password": "${WAREHOUSE_WRITE_PWD}"}}
+    resolved = substitute_env_vars(source, where="warehouse", environ={"HOST": "sql.contoso.com"}, skip_keys=("write",))
+    assert resolved == {"server": "sql.contoso.com", "write": {"user": "etl_writer", "password": "${WAREHOUSE_WRITE_PWD}"}}
+    with pytest.raises(LookupError, match=r"WAREHOUSE_WRITE_PWD"):
+        substitute_env_vars(source, where="warehouse", environ={"HOST": "sql.contoso.com"})
+
+
+def test_resolve_snapshot_root_precedence() -> None:
+    environ = {"SNAPSHOT_ROOT": "abfs://snapshots@contoso"}
+    toml_root = "${SNAPSHOT_ROOT}/prod"
+    assert resolve_snapshot_root(explicit="/cli", env_var_value="/env", environment_snapshot_root=toml_root, fallback="./snapshots", environ=environ) == "/cli"
+    assert resolve_snapshot_root(explicit=" ", env_var_value="/env", environment_snapshot_root=toml_root, fallback="./snapshots", environ=environ) == "/env"
+    assert resolve_snapshot_root(env_var_value="", environment_snapshot_root=toml_root, fallback="./snapshots", environ=environ) == "abfs://snapshots@contoso/prod"
+    assert resolve_snapshot_root(fallback="./snapshots", environ=environ) == "./snapshots"
+    assert resolve_snapshot_root(environ=environ) is None
+    with pytest.raises(LookupError, match=r"prod snapshot_root needs \$\{SNAPSHOT_ROOT\}"):
+        resolve_snapshot_root(environment_snapshot_root="${SNAPSHOT_ROOT}", environ={}, where="prod snapshot_root")

@@ -39,12 +39,17 @@ def test_termination_status_ignores_unknown_additive_keys() -> None:
     assert status.outcome == "not_ready"
 
 
-def test_termination_status_accepts_open_framework() -> None:
+_FRAMEWORKS = ["job-framework", "trellis", "etl-framework", "contoso-dbt-runner"]
+"""The current frameworks, the legacy `etl-framework` name, and one no reader has heard of."""
+
+
+@pytest.mark.parametrize("framework", _FRAMEWORKS)
+def test_termination_status_accepts_open_framework(framework: str) -> None:
     payload = _fixture("termination_status_v1.json")
-    payload["framework"] = "contoso-dbt-runner"
+    payload["framework"] = framework
     status = parse_termination_status(json.dumps(payload))
     assert status is not None
-    assert status.framework == "contoso-dbt-runner"
+    assert status.framework == framework
 
 
 @pytest.mark.parametrize(("written", "expected"), [("none", "unknown"), ("unknown", "unknown"), ("partial", "partial"), ("committed", "committed")])
@@ -96,6 +101,17 @@ def test_manifest_ignores_unknown_keys_and_accepts_open_vocabulary() -> None:
     assert manifest.framework == "contoso-dbt-runner"
     assert (job.framework, job.compute_profile, job.partitioning, job.date_arg, job.args[0]) == ("contoso-dbt-runner", "gpu-xl", "hourly", "--window", "etl")
     assert "priority_class" not in dump_manifest(manifest)
+
+
+@pytest.mark.parametrize("framework", _FRAMEWORKS)
+def test_manifest_accepts_open_framework(framework: str) -> None:
+    payload = _fixture("manifest_v2.json")
+    payload["framework"] = framework
+    jobs = _jobs(payload)
+    jobs[0]["framework"] = framework
+    payload["jobs"] = jobs
+    manifest = load_manifest(json.dumps(payload))
+    assert (manifest.framework, manifest.jobs[0].framework) == (framework, framework)
 
 
 @pytest.mark.parametrize(("key", "value"), [("compute_profile", ""), ("partitioning", " "), ("framework", ""), ("date_arg", "")])

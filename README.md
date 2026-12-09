@@ -1,12 +1,13 @@
 # fi-job-contract
 
 Stdlib-only execution, termination-log, manifest, MSSQL connection, business-calendar, and alert-formatting contract shared across
-`etl-framework`, `trellis`, and orchestrator adapters (Airflow 3 on AKS, Control-M, Kubernetes Jobs, or Dagster).
+`job-framework`, `trellis`, and orchestrator adapters (Airflow 3 on AKS, Control-M, Kubernetes Jobs, or Dagster).
 
 ## Zero dependencies by design
 
-`fi-job-contract` has **zero runtime dependencies** and supports Python 3.12+ so it can be installed cleanly into
-Airflow 3 worker/triggerer images, `etl-framework`, and `trellis` without version conflicts.
+`fi-job-contract` has **zero runtime dependencies** and requires Python 3.14+ (`requires-python = ">=3.14"`), the
+same floor as the Airflow 3 worker/triggerer images, `job-framework`, and `trellis`, so it installs into all of them
+without version conflicts.
 
 ## Modules
 
@@ -16,14 +17,16 @@ orchestrator-helper layer.
 **Wire layer** — what jobs write and orchestrators read:
 
 - `exit_codes.py` — Unified exit codes (`0..7`), `Outcome`, `SideEffects`, open `Framework`/`Phase` strings, `KNOWN_PHASES`
-- `status.py` — `TerminationStatus` schema v1 and atomic single-write `/dev/termination-log` writer/parser
+- `status.py` — `TerminationStatus` schema v1, atomic single-write `/dev/termination-log` writer/parser, and the
+  per-invocation `TerminationTracker`
 - `manifest.py` — Flat, orchestrator-agnostic `manifest.json` schema v2 (`RepoManifest`, `JobManifest`), strict
   `load_manifest` and per-job fault-tolerant `load_manifest_partial`
 - `assets.py` — Asset names, `fi://` URIs, and `AssetRef` (`parse_declared_asset`, `table_asset_uri`, `model_asset_uri`)
-- `meta.py` — Operational metadata: `OwnerSpec`, `SlaSpec`, `RunbookSpec`, `MetaSpec`, `Tier`
+- `meta.py` — Operational metadata: `OwnerSpec`, `SlaSpec`, `RunbookSpec`, `MetaSpec`, `Tier`, and the 5-field
+  `validate_cron`
 - `env_secrets.py` — Fail-closed `${VAR}` classifier (`is_secret_var`, `extract_env_vars`) for ConfigMap vs Secret
 - `environments.py` — Strict reader for the shared `environments.toml` dialect (`read_environment_section`,
-  `resolve_environments_location`, `substitute_env_vars`)
+  `resolve_environments_location`, `substitute_env_vars`, `resolve_snapshot_root`)
 - `connections.py` — Canonical, secure-by-default MSSQL connection strings from structured config
   (`build_mssql_connection_string`, `resolve_mssql_connection_string`, `describe_mssql_target`, `quote_odbc_value`)
 
@@ -45,12 +48,45 @@ Versioning is readers-first: a reader must support a shape before any writer emi
   auto-retried on a phase the reader does not understand.
 - Golden payloads in `tests/fixtures/` pin the v1 status and v2 manifest wire formats.
 
+## Termination tracker
+
+`TerminationTracker` writes a `TerminationStatus` at each phase of one `run`, `publish`, or `resume` invocation:
+
+```python
+from fi_job_contract import TerminationTracker
+
+tracker = TerminationTracker(framework="job-framework", job="prices", partition="2026-12-05")
+tracker.start()  # phase="started", side_effects="none"
+tracker.mark_loaded(run_id="r1")  # phase="loaded"
+tracker.mark_publishing()  # phase="publishing", side_effects="unknown"
+tracker.finish(side_effects="committed")
+# or, from an error handler: tracker.fail(exit_code, summary=..., recover_cmd=...)
+```
+
+`side_effects` only moves forward: after `mark_publishing()`, `fail()` keeps `"unknown"` (or `"partial"`) even when
+told `"none"`, so a classifier never auto-retries a job that may have written. `run_id` and `recover_cmd` persist into
+the final payload. `finish(outcome)` and `fail(exit_code)` derive the other half of the pair.
+
+## Cron schedules
+
+`validate_cron(expression)` raises `ValueError` unless the expression is a standard 5-field cron: `*`, in-range
+numbers, `JAN`-`DEC` or `SUN`-`SAT` names, and `,` lists, `-` ranges, and `/` steps. Frameworks call it when a job
+declares a schedule. Manifest readers do not, so a manifest written before 0.3.1 still loads.
+
 ## environments.toml
 
 `read_environment_section` accepts only `snapshot_root`, `sources`, `destinations`, `alerting`, `data`, `provider`,
 and `providers` in an `[environments.<name>]` section; any other key raises. The file location resolves from an
-explicit argument, then `FI_ENVIRONMENTS`, then framework-specific variables such as `ETL_ENVIRONMENTS` or
+explicit argument, then `FI_ENVIRONMENTS`, then framework-specific variables passed as `env_var_names`, such as
 `TRELLIS_ENVIRONMENTS`. It may be a path or `package:resource.toml`.
+
+`${VAR}` references stay as written until a framework opens a source or destination and calls
+`substitute_env_vars(value, where=..., skip_keys=("write",))`. `skip_keys` keeps a nested block unresolved, so a
+read-only open never demands write credentials, and one `LookupError` names every variable that is not set.
+
+`resolve_snapshot_root` applies one precedence order: an explicit CLI or API override, then the framework's variable
+(such as `JOB_FRAMEWORK_SNAPSHOT_ROOT`), then the section's `snapshot_root` with `${VAR}` expanded, then an optional
+fallback such as `./snapshots` for dry or fixture runs.
 
 ## MSSQL connections
 
@@ -87,6 +123,11 @@ password = "${WAREHOUSE_WRITE_PWD}"
 `is_secret_var` treats every `${VAR}` as a secret unless it is allowlisted by the caller or matches a known-safe name,
 suffix, or config key, and neither the variable nor its key path contains a sensitive indicator such as `PWD`, `DSN`,
 `CONN`, `KEY`, or `WEBHOOK`. Sensitive indicators always win.
+
+`SAFE_NON_SECRET_VARS` names `FI_ENVIRONMENT`, `FI_ENVIRONMENTS`, `TRELLIS_ENVIRONMENT`, and the `job-framework`
+settings `JOB_FRAMEWORK_SNAPSHOT_ROOT`, `JOB_FRAMEWORK_LOG_LEVEL`, `JOB_FRAMEWORK_LOG_FORMAT`, `JOB_FRAMEWORK_GIT_SHA`,
+`JOB_FRAMEWORK_IMAGE`, and `JOB_FRAMEWORK_PACKAGE_INDEX`. Keep credentials out of a package index URL: it lands in a
+ConfigMap.
 
 ## Calendar note
 

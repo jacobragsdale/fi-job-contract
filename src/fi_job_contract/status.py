@@ -11,11 +11,11 @@ bumps `schema_version`, and readers must ship support for it before any writer e
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
-from fi_job_contract.exit_codes import EXIT_CODE_TO_OUTCOME, KNOWN_PHASES, OUTCOME_TO_EXIT_CODE, Framework, Outcome, Phase, SideEffects
+from fi_job_contract.exit_codes import EXIT_CODE_TO_OUTCOME, EXIT_ERROR, KNOWN_PHASES, OUTCOME_TO_EXIT_CODE, Framework, Outcome, Phase, SideEffects
 
 STATUS_SCHEMA_VERSION = 1
 SUPPORTED_STATUS_VERSIONS: frozenset[int] = frozenset({1})
@@ -132,6 +132,73 @@ def write_status(status: TerminationStatus, *, path: Path | None = None) -> bool
     return written == len(encoded)
 
 
+@dataclass(eq=False)
+class TerminationTracker:
+    """Writes one `run`, `publish`, or `resume` invocation's status at each phase: `started` -> `loaded` -> `publishing` -> `done`.
+
+    `side_effects` only moves forward: once `mark_publishing()` sets it to `"unknown"`, `fail()` can never report
+    `"none"`, so a classifier never auto-retries a job that may have written. `run_id` and `recover_cmd` persist
+    across phases, so the final payload keeps them even when `fail()` is called from a generic error handler.
+    """
+
+    framework: Framework
+    job: str
+    partition: str | None = None
+    run_id: str | None = None
+    recover_cmd: str | None = None
+    path: Path | None = None
+    """Where to write; None resolves `JOB_STATUS_PATH`, then `/dev/termination-log`, as `write_status` does."""
+    side_effects: SideEffects = "none"
+    status: TerminationStatus | None = field(default=None, init=False)
+    """The last payload emitted."""
+
+    def start(self) -> TerminationStatus:
+        return self._emit("started")
+
+    def mark_loaded(self, run_id: str | None = None) -> TerminationStatus:
+        if run_id is not None:
+            self.run_id = run_id
+        return self._emit("loaded")
+
+    def mark_publishing(self) -> TerminationStatus:
+        if self.side_effects == "none":
+            self.side_effects = "unknown"
+        return self._emit("publishing")
+
+    def finish(self, outcome: Outcome = "ok", *, side_effects: SideEffects | None = None, summary: str = "", recover_cmd: str | None = None) -> TerminationStatus:
+        """Write `phase="done"`. `side_effects` defaults to what the tracker knows; pass `"committed"` after a publish."""
+        if side_effects is not None:
+            self.side_effects = side_effects
+        return self._done(outcome, summary=summary, recover_cmd=recover_cmd)
+
+    def fail(self, exit_code: int = EXIT_ERROR, *, side_effects: SideEffects | None = None, summary: str = "", recover_cmd: str | None = None) -> TerminationStatus:
+        """Write `phase="done"` for a failure. A `side_effects="none"` claim never downgrades what publishing set."""
+        if side_effects is not None and side_effects != "none":
+            self.side_effects = side_effects
+        return self._done(EXIT_CODE_TO_OUTCOME[exit_code], summary=summary, recover_cmd=recover_cmd)
+
+    def _done(self, outcome: Outcome, *, summary: str, recover_cmd: str | None) -> TerminationStatus:
+        if recover_cmd is not None:
+            self.recover_cmd = recover_cmd
+        return self._emit("done", outcome=outcome, summary=summary)
+
+    def _emit(self, phase: Phase, *, outcome: Outcome | None = None, summary: str = "") -> TerminationStatus:
+        self.status = TerminationStatus(
+            framework=self.framework,
+            job=self.job,
+            phase=phase,
+            side_effects=self.side_effects,
+            outcome=outcome,
+            exit_code=None if outcome is None else OUTCOME_TO_EXIT_CODE[outcome],
+            run_id=self.run_id,
+            partition=self.partition,
+            summary=summary,
+            recover_cmd=self.recover_cmd,
+        )
+        write_status(self.status, path=self.path)
+        return self.status
+
+
 def parse_termination_status(raw: str | None) -> TerminationStatus | None:
     """Parse and validate a termination log string. Returns None on empty, torn, or unsupported payloads.
 
@@ -143,7 +210,7 @@ def parse_termination_status(raw: str | None) -> TerminationStatus | None:
     try:
         parsed: object = json.loads(raw)
         return _parse_status_object(parsed)
-    except (json.JSONDecodeError, TypeError, ValueError):
+    except json.JSONDecodeError, TypeError, ValueError:
         return None
 
 

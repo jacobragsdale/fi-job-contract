@@ -1,4 +1,4 @@
-"""Flat, orchestrator-agnostic deployment manifest schema (v2) emitted by `etl manifest` and `trellis manifest`.
+"""Flat, orchestrator-agnostic deployment manifest schema (v2) emitted by the `job-framework` and `trellis` manifest commands.
 
 Versioning is readers-first: unknown keys in any manifest object are ignored, and `framework`, `compute_profile`,
 `partitioning`, and `date_arg` are open strings, so additive fields and new values never break older readers.

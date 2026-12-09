@@ -1,9 +1,24 @@
+import re
 from dataclasses import replace
 from datetime import time
 
 import pytest
 
-from fi_job_contract import ASSET_URI_SCHEME, AssetRef, MetaSpec, Owner, OwnerSpec, RunbookSpec, Sla, SlaSpec, model_asset_uri, normalize_asset_name, parse_declared_asset, table_asset_uri
+from fi_job_contract import (
+    ASSET_URI_SCHEME,
+    AssetRef,
+    MetaSpec,
+    Owner,
+    OwnerSpec,
+    RunbookSpec,
+    Sla,
+    SlaSpec,
+    model_asset_uri,
+    normalize_asset_name,
+    parse_declared_asset,
+    table_asset_uri,
+    validate_cron,
+)
 from fi_job_contract import manifest as manifest_module
 
 
@@ -71,3 +86,32 @@ def test_runbook_and_meta_validation() -> None:
         MetaSpec(owner=owner, tier="urgent", runbook=runbook)  # ty: ignore[invalid-argument-type] -- testing runtime rejection
     with pytest.raises(ValueError, match="impact"):
         RunbookSpec(impact=" ")
+
+
+@pytest.mark.parametrize("expression", ["0 6 * * 1-5", "*/15 * * * *", "30 6 1,15 JAN-DEC MON-FRI", "0 0 * * sun", "  5 4  * * 7 ", "0-30/10 9-17 * 1/2 *"])
+def test_validate_cron_accepts_standard_five_fields(expression: str) -> None:
+    validate_cron(expression)
+
+
+@pytest.mark.parametrize(
+    ("expression", "message"),
+    [
+        ("", "must have 5 fields"),
+        ("   ", "must have 5 fields"),
+        ("@daily", "must have 5 fields"),
+        ("0 0 6 * * 1-5", "must have 5 fields"),
+        ("60 * * * *", "minute field '60'"),
+        ("0 24 * * *", "hour field '24'"),
+        ("0 6 0 * *", "day of month field '0'"),
+        ("0 6 * 13 *", "month field '13'"),
+        ("0 6 * MON *", "month field 'MON'"),
+        ("0 6 * * 8", "day of week field '8'"),
+        ("0 6 * * 1,,5", "invalid part ''"),
+        ("0 6 * * -5", "invalid part ''"),
+        ("0 6 ? * *", "invalid part '?'"),
+        ("0 6 * * \u0661", "invalid part"),
+    ],
+)
+def test_validate_cron_rejects_with_a_clear_message(expression: str, message: str) -> None:
+    with pytest.raises(ValueError, match=re.escape(message)):
+        validate_cron(expression)

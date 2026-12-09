@@ -4,7 +4,7 @@ from enum import IntEnum
 from typing import Literal
 
 type Framework = str
-"""Open, non-empty framework name (e.g. `etl-framework`, `trellis`). New frameworks never break older readers."""
+"""Open, non-empty framework name (e.g. `job-framework`, `trellis`, or the legacy `etl-framework`). New frameworks never break older readers."""
 type Phase = str
 """Open, non-empty phase name. Readers treat phases outside `KNOWN_PHASES` conservatively (side effects unknown)."""
 type SideEffects = Literal["none", "partial", "committed", "unknown"]
@@ -12,7 +12,7 @@ type Outcome = Literal["ok", "error", "usage", "not_ready", "unavailable", "inva
 
 
 class ExitCode(IntEnum):
-    """Unified POSIX exit codes shared by etl-framework, trellis, and orchestrators."""
+    """Unified POSIX exit codes shared by job-framework, trellis, and orchestrators."""
 
     OK = 0
     ERROR = 1

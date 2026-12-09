@@ -1,7 +1,7 @@
 const FACTS = {
   "page": {
     "system": "fi-job-contract",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "commit": "648bede",
     "root": "../.."
   },
@@ -9,9 +9,9 @@ const FACTS = {
     "claims": [
       {
         "id": "zero_deps",
-        "text": "The package declares zero runtime dependencies and supports Python 3.12 and newer.",
+        "text": "The package declares zero runtime dependencies and requires Python 3.14 or newer.",
         "src": [
-          ["pyproject.toml", "requires-python = \">=3.12\""],
+          ["pyproject.toml", "requires-python = \">=3.14\""],
           ["pyproject.toml", "dependencies = []"]
         ]
       },
@@ -42,7 +42,7 @@ const FACTS = {
         "where": "at build or deploy time",
         "role": "wire",
         "src": [
-          ["src/fi_job_contract/manifest.py", "deployment manifest schema (v2) emitted by `etl manifest` and `trellis manifest`."],
+          ["src/fi_job_contract/manifest.py", "deployment manifest schema (v2) emitted by the `job-framework` and `trellis` manifest commands."],
           ["src/fi_job_contract/manifest.py", "Top-level manifest emitted per repository."]
         ]
       },
@@ -60,11 +60,11 @@ const FACTS = {
       {
         "id": "job",
         "title": "Job process",
-        "note": "per-run `etl-framework`, `trellis`, or other runner",
+        "note": "per-run `job-framework`, `trellis`, or other runner",
         "where": "in the job process at runtime",
         "role": "wire",
         "src": [
-          ["src/fi_job_contract/exit_codes.py", "Open, non-empty framework name (e.g. `etl-framework`, `trellis`)."]
+          ["src/fi_job_contract/exit_codes.py", "Open, non-empty framework name (e.g. `job-framework`, `trellis`, or the legacy `etl-framework`)."]
         ]
       },
       {
@@ -177,7 +177,7 @@ const FACTS = {
         "fail": "Raises `ValueError` on unknown section keys or blocked MSSQL options, and `LookupError` when a needed `${VAR}` is missing from the environment.",
         "src": [
           ["src/fi_job_contract/environments.py", "def resolve_environments_location(explicit: str | None = None, *, env_var_names: Sequence[str] = (), environ: Mapping[str, str] | None = None) -> str | None:"],
-          ["src/fi_job_contract/environments.py", "def substitute_env_vars(value: object, *, where: str, environ: Mapping[str, str] | None = None) -> object:"],
+          ["src/fi_job_contract/environments.py", "def substitute_env_vars(value: object, *, where: str, environ: Mapping[str, str] | None = None, skip_keys: Collection[str] = ()) -> object:"],
           ["src/fi_job_contract/connections.py", "def resolve_mssql_connection_string(config: Mapping[str, object], *, parent: Mapping[str, object] | None = None) -> str:"]
         ]
       },
@@ -743,7 +743,7 @@ const FACTS = {
         "exports": ["TerminationStatus", "write_status", "parse_termination_status", "resolve_status_path", "MAX_TERMINATION_BYTES"],
         "src": [
           ["pyproject.toml", "\"fi_job_contract.status\","],
-          ["src/fi_job_contract/status.py", "from fi_job_contract.exit_codes import EXIT_CODE_TO_OUTCOME, KNOWN_PHASES, OUTCOME_TO_EXIT_CODE, Framework, Outcome, Phase, SideEffects"]
+          ["src/fi_job_contract/status.py", "from fi_job_contract.exit_codes import EXIT_CODE_TO_OUTCOME, EXIT_ERROR, KNOWN_PHASES, OUTCOME_TO_EXIT_CODE, Framework, Outcome, Phase, SideEffects"]
         ]
       },
       {
@@ -1044,7 +1044,7 @@ const FACTS = {
     ],
     "constants": {
       "sensitive_indicators": ["SECRET", "PASSWORD", "PWD", "PASS", "TOKEN", "KEY", "WEBHOOK", "CONN", "DSN", "AUTH", "CREDENTIAL", "CERT", "PRIVATE", "SIGNING", "COOKIE", "SESSION", "BEARER"],
-      "safe_vars": ["ETL_ENVIRONMENT", "TRELLIS_ENVIRONMENT", "FI_ENVIRONMENT", "ENVIRONMENT", "ENV", "LOG_LEVEL", "TZ", "TIMEZONE"],
+      "safe_vars": ["FI_ENVIRONMENT", "FI_ENVIRONMENTS", "JOB_FRAMEWORK_SNAPSHOT_ROOT", "JOB_FRAMEWORK_LOG_LEVEL", "JOB_FRAMEWORK_LOG_FORMAT", "JOB_FRAMEWORK_GIT_SHA", "JOB_FRAMEWORK_IMAGE", "JOB_FRAMEWORK_PACKAGE_INDEX", "TRELLIS_ENVIRONMENT", "ENVIRONMENT", "ENV", "LOG_LEVEL", "TZ", "TIMEZONE"],
       "safe_suffixes": ["_ENV", "_ENVIRONMENT", "_HOST", "_HOSTNAME", "_PORT", "_SCHEMA", "_DATABASE", "_DB_NAME", "_ROOT", "_DIR", "_PATH", "_PREFIX", "_BUCKET", "_CONTAINER", "_REGION", "_TIMEOUT", "_TIMEOUT_S", "_MAX_ROWS", "_WORKERS", "_CHANNEL", "_SENDER", "_RECIPIENTS", "_LOG_LEVEL"],
       "safe_keys": ["host", "port", "schema", "root", "snapshot_root", "timeout_s", "max_rows", "default_channel", "sender", "use_tls", "environment", "log_level"]
     },
@@ -1064,15 +1064,14 @@ const FACTS = {
       },
       {
         "id": "sec_env",
-        "label": "ETL_ENVIRONMENT",
-        "var_name": "ETL_ENVIRONMENT",
+        "label": "FI_ENVIRONMENT",
+        "var_name": "FI_ENVIRONMENT",
         "key_path": "sources.warehouse.env",
         "allowlisted": false,
         "expected_secret": false,
-        "why": "Carries no sensitive indicator, and `ETL_ENVIRONMENT` is listed in `SAFE_NON_SECRET_VARS`.",
+        "why": "Carries no sensitive indicator, and `FI_ENVIRONMENT` is listed in `SAFE_NON_SECRET_VARS`.",
         "src": [
-          ["tests/fixtures/manifest_v2.json", "\"required_env_vars\": [\"ETL_ENVIRONMENT\"],"],
-          ["src/fi_job_contract/env_secrets.py", "SAFE_NON_SECRET_VARS: frozenset[str] = frozenset({\"ETL_ENVIRONMENT\", \"TRELLIS_ENVIRONMENT\", \"FI_ENVIRONMENT\", \"ENVIRONMENT\", \"ENV\", \"LOG_LEVEL\", \"TZ\", \"TIMEZONE\"})"]
+          ["src/fi_job_contract/env_secrets.py", "\"FI_ENVIRONMENT\","]
         ]
       },
       {
@@ -1168,9 +1167,9 @@ const FACTS = {
         "id": "loc_3",
         "order": "3",
         "source": "`env_var_names` fallback",
-        "detail": "Framework variables such as `ETL_ENVIRONMENTS` or `TRELLIS_ENVIRONMENTS` are checked in caller order.",
+        "detail": "Framework variables passed as `env_var_names`, such as `TRELLIS_ENVIRONMENTS`, are checked in caller order.",
         "src": [
-          ["README.md", "then framework-specific variables such as `ETL_ENVIRONMENTS` or `TRELLIS_ENVIRONMENTS`."]
+          ["README.md", "then framework-specific variables passed as `env_var_names`, such as"]
         ]
       },
       {
@@ -1487,7 +1486,7 @@ const FACTS = {
         "check": "Golden fixtures (`test_compat.py`)",
         "runs_on": "`tests/fixtures/termination_status_v1.json` and `manifest_v2.json`",
         "proves": "v1 status and v2 manifest payloads round-trip cleanly, unknown additive keys are ignored, open vocabularies are accepted, unknown phases downgrade `side_effects`, and unknown versions are rejected.",
-        "leaves": "Does not run real downstream framework writers (`etl-framework` or `trellis`).",
+        "leaves": "Does not run real downstream framework writers (`job-framework` or `trellis`).",
         "src": [
           ["tests/test_compat.py", "def test_golden_termination_status_v1_parses() -> None:"],
           ["tests/test_compat.py", "def test_golden_manifest_v2_round_trips() -> None:"]

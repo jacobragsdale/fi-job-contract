@@ -1,5 +1,6 @@
 """Operational metadata (owner, SLA, runbook, tier) shared by manifests, alerts, and framework job definitions."""
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import time
@@ -9,6 +10,35 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 type Tier = Literal["critical", "standard", "best_effort"]
 
 VALID_TIERS: frozenset[str] = frozenset({"critical", "standard", "best_effort"})
+
+_MONTHS = frozenset({"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"})
+_WEEKDAYS = frozenset({"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"})
+_CRON_FIELDS: tuple[tuple[str, int, int, frozenset[str]], ...] = (
+    ("minute", 0, 59, frozenset()),
+    ("hour", 0, 23, frozenset()),
+    ("day of month", 1, 31, frozenset()),
+    ("month", 1, 12, _MONTHS),
+    ("day of week", 0, 7, _WEEKDAYS),
+)
+_CRON_SEPARATORS = re.compile(r"[,/-]")
+
+
+def validate_cron(expression: str) -> None:
+    """Raise `ValueError` unless `expression` is a standard 5-field cron (minute hour day-of-month month day-of-week).
+
+    Each field is `*`, numbers in range, or `JAN`-`DEC` / `SUN`-`SAT` names, combined with `,` lists, `-` ranges, and
+    `/` steps. Six-field (seconds) and `@daily`-style shorthands are rejected so every scheduler reads it the same way.
+    """
+    fields = expression.split()
+    if len(fields) != len(_CRON_FIELDS):
+        msg = f"cron {expression!r} must have 5 fields (minute hour day-of-month month day-of-week), got {len(fields)}"
+        raise ValueError(msg)
+    for text, (label, low, high, names) in zip(fields, _CRON_FIELDS, strict=True):
+        for part in _CRON_SEPARATORS.split(text):
+            valid = part == "*" or part.upper() in names or (part.isascii() and part.isdigit() and low <= int(part) <= high)
+            if not valid:
+                msg = f"cron {expression!r}: {label} field {text!r} has invalid part {part!r}; use *, {low}-{high}{', names' if names else ''}, and , - /"
+                raise ValueError(msg)
 
 
 def _str_tuple(values: Iterable[str]) -> tuple[str, ...]:

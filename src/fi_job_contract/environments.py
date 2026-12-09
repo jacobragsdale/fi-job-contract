@@ -1,4 +1,4 @@
-"""Strict reader for the `environments.toml` dialect shared by `etl-framework` and `trellis`.
+"""Strict reader for the `environments.toml` dialect shared by `job-framework` and `trellis`.
 
     [environments.prod.sources.warehouse]
     kind = "mssql"
@@ -13,7 +13,7 @@ import importlib.resources
 import os
 import re
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
@@ -165,26 +165,59 @@ def _kinded_tables(raw: object, *, where: str, allowed: frozenset[str]) -> dict[
     return result
 
 
-def substitute_env_vars(value: object, *, where: str, environ: Mapping[str, str] | None = None) -> object:
+def substitute_env_vars(value: object, *, where: str, environ: Mapping[str, str] | None = None, skip_keys: Collection[str] = ()) -> object:
     """`value` with every `${VAR}` in its strings replaced from `environ` (default `os.environ`).
 
-    Mappings, lists, and tuples are walked recursively. A variable that is not set raises `LookupError` naming it.
+    Mappings, lists, and tuples are walked recursively. A mapping entry whose key is in `skip_keys` is kept as written,
+    so `skip_keys=("write",)` opens a source read-only without demanding its write credentials. Every variable that is
+    not set is named in one `LookupError`.
     """
     env = os.environ if environ is None else environ
-    if isinstance(value, str):
+    missing: dict[str, None] = {}
 
-        def replace(found: re.Match[str]) -> str:
-            var_name = found.group(1)
-            if var_name not in env:
-                msg = f"{where} needs ${{{var_name}}}, which is not set in the environment"
-                raise LookupError(msg)
+    def replace(found: re.Match[str]) -> str:
+        var_name = found.group(1)
+        if var_name in env:
             return env[var_name]
+        missing[var_name] = None
+        return found.group(0)
 
-        return VAR_PATTERN.sub(replace, value)
-    if isinstance(value, Mapping):
-        return {str(key): substitute_env_vars(item, where=where, environ=env) for key, item in value.items()}
-    if isinstance(value, list):
-        return [substitute_env_vars(item, where=where, environ=env) for item in value]
-    if isinstance(value, tuple):
-        return tuple(substitute_env_vars(item, where=where, environ=env) for item in value)
-    return value
+    def walk(node: object) -> object:
+        if isinstance(node, str):
+            return VAR_PATTERN.sub(replace, node)
+        if isinstance(node, Mapping):
+            return {str(key): item if key in skip_keys else walk(item) for key, item in node.items()}
+        if isinstance(node, list):
+            return [walk(item) for item in node]
+        if isinstance(node, tuple):
+            return tuple(walk(item) for item in node)
+        return node
+
+    result = walk(value)
+    if missing:
+        names = ", ".join(f"${{{name}}}" for name in missing)
+        verb = "is" if len(missing) == 1 else "are"
+        msg = f"{where} needs {names}, which {verb} not set in the environment"
+        raise LookupError(msg)
+    return result
+
+
+def resolve_snapshot_root(  # noqa: PLR0913 -- one keyword per precedence level, plus environ and where
+    *,
+    explicit: str | None = None,
+    env_var_value: str | None = None,
+    environment_snapshot_root: str | None = None,
+    fallback: str | None = None,
+    environ: Mapping[str, str] | None = None,
+    where: str = "snapshot_root",
+) -> str | None:
+    """The snapshot root: `explicit` (a CLI or API override), else `env_var_value` (the framework's variable), else
+    `environment_snapshot_root` (from `environments.toml`, with `${VAR}` expanded), else `fallback` (such as
+    `./snapshots` for dry or fixture runs). Empty or whitespace-only values count as unset.
+    """
+    for candidate in (explicit, env_var_value):
+        if candidate is not None and candidate.strip():
+            return candidate.strip()
+    if environment_snapshot_root is not None and environment_snapshot_root.strip():
+        return cast("str", substitute_env_vars(environment_snapshot_root.strip(), where=where, environ=environ))
+    return fallback

@@ -16,6 +16,7 @@ from fi_job_contract.environments import (
     read_environment_section,
     read_environment_text,
     resolve_environments_location,
+    resolve_snapshot_root,
     substitute_env_vars,
 )
 from fi_job_contract.exit_codes import (
@@ -52,7 +53,7 @@ from fi_job_contract.manifest import (
     load_manifest,
     load_manifest_partial,
 )
-from fi_job_contract.meta import VALID_TIERS, MetaSpec, Owner, OwnerSpec, Runbook, RunbookSpec, Sla, SlaSpec, Tier
+from fi_job_contract.meta import VALID_TIERS, MetaSpec, Owner, OwnerSpec, Runbook, RunbookSpec, Sla, SlaSpec, Tier, validate_cron
 from fi_job_contract.status import (
     DEFAULT_TERMINATION_LOG_PATH,
     MAX_TERMINATION_BYTES,
@@ -60,12 +61,13 @@ from fi_job_contract.status import (
     SUPPORTED_STATUS_VERSIONS,
     TERMINATION_LOG_ENV,
     TerminationStatus,
+    TerminationTracker,
     parse_termination_status,
     resolve_status_path,
     write_status,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 __all__ = [
     "ASSET_NAME_RE",
@@ -133,6 +135,7 @@ __all__ = [
     "Sla",
     "SlaSpec",
     "TerminationStatus",
+    "TerminationTracker",
     "Tier",
     "Verdict",
     "__version__",
@@ -158,6 +161,7 @@ __all__ = [
     "read_environment_text",
     "resolve_environments_location",
     "resolve_mssql_connection_string",
+    "resolve_snapshot_root",
     "resolve_status_path",
     "substitute_env_vars",
     "table_asset_uri",
@@ -165,5 +169,6 @@ __all__ = [
     "us_bond_holidays",
     "validate_asset_name",
     "validate_asset_uri",
+    "validate_cron",
     "write_status",
 ]

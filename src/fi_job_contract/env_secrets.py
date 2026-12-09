@@ -31,7 +31,25 @@ SENSITIVE_INDICATORS: tuple[str, ...] = (
 )
 """Upper-case substrings that mark a variable name or key path as sensitive."""
 
-SAFE_NON_SECRET_VARS: frozenset[str] = frozenset({"ETL_ENVIRONMENT", "TRELLIS_ENVIRONMENT", "FI_ENVIRONMENT", "ENVIRONMENT", "ENV", "LOG_LEVEL", "TZ", "TIMEZONE"})
+SAFE_NON_SECRET_VARS: frozenset[str] = frozenset(
+    {
+        "FI_ENVIRONMENT",
+        "FI_ENVIRONMENTS",
+        "JOB_FRAMEWORK_SNAPSHOT_ROOT",
+        "JOB_FRAMEWORK_LOG_LEVEL",
+        "JOB_FRAMEWORK_LOG_FORMAT",
+        "JOB_FRAMEWORK_GIT_SHA",
+        "JOB_FRAMEWORK_IMAGE",
+        "JOB_FRAMEWORK_PACKAGE_INDEX",
+        "TRELLIS_ENVIRONMENT",
+        "ENVIRONMENT",
+        "ENV",
+        "LOG_LEVEL",
+        "TZ",
+        "TIMEZONE",
+    }
+)
+"""Exact variable names that are never secret, unless a sensitive indicator appears in the name or key path."""
 
 SAFE_NON_SECRET_SUFFIXES: tuple[str, ...] = (
     "_ENV",
