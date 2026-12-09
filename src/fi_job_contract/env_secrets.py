@@ -40,7 +40,6 @@ SAFE_NON_SECRET_VARS: frozenset[str] = frozenset(
         "JOB_FRAMEWORK_LOG_FORMAT",
         "JOB_FRAMEWORK_GIT_SHA",
         "JOB_FRAMEWORK_IMAGE",
-        "JOB_FRAMEWORK_PACKAGE_INDEX",
         "TRELLIS_ENVIRONMENT",
         "ENVIRONMENT",
         "ENV",

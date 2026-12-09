@@ -1044,7 +1044,7 @@ const FACTS = {
     ],
     "constants": {
       "sensitive_indicators": ["SECRET", "PASSWORD", "PWD", "PASS", "TOKEN", "KEY", "WEBHOOK", "CONN", "DSN", "AUTH", "CREDENTIAL", "CERT", "PRIVATE", "SIGNING", "COOKIE", "SESSION", "BEARER"],
-      "safe_vars": ["FI_ENVIRONMENT", "FI_ENVIRONMENTS", "JOB_FRAMEWORK_SNAPSHOT_ROOT", "JOB_FRAMEWORK_LOG_LEVEL", "JOB_FRAMEWORK_LOG_FORMAT", "JOB_FRAMEWORK_GIT_SHA", "JOB_FRAMEWORK_IMAGE", "JOB_FRAMEWORK_PACKAGE_INDEX", "TRELLIS_ENVIRONMENT", "ENVIRONMENT", "ENV", "LOG_LEVEL", "TZ", "TIMEZONE"],
+      "safe_vars": ["FI_ENVIRONMENT", "FI_ENVIRONMENTS", "JOB_FRAMEWORK_SNAPSHOT_ROOT", "JOB_FRAMEWORK_LOG_LEVEL", "JOB_FRAMEWORK_LOG_FORMAT", "JOB_FRAMEWORK_GIT_SHA", "JOB_FRAMEWORK_IMAGE", "TRELLIS_ENVIRONMENT", "ENVIRONMENT", "ENV", "LOG_LEVEL", "TZ", "TIMEZONE"],
       "safe_suffixes": ["_ENV", "_ENVIRONMENT", "_HOST", "_HOSTNAME", "_PORT", "_SCHEMA", "_DATABASE", "_DB_NAME", "_ROOT", "_DIR", "_PATH", "_PREFIX", "_BUCKET", "_CONTAINER", "_REGION", "_TIMEOUT", "_TIMEOUT_S", "_MAX_ROWS", "_WORKERS", "_CHANNEL", "_SENDER", "_RECIPIENTS", "_LOG_LEVEL"],
       "safe_keys": ["host", "port", "schema", "root", "snapshot_root", "timeout_s", "max_rows", "default_channel", "sender", "use_tls", "environment", "log_level"]
     },

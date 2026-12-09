@@ -126,8 +126,8 @@ suffix, or config key, and neither the variable nor its key path contains a sens
 
 `SAFE_NON_SECRET_VARS` names `FI_ENVIRONMENT`, `FI_ENVIRONMENTS`, `TRELLIS_ENVIRONMENT`, and the `job-framework`
 settings `JOB_FRAMEWORK_SNAPSHOT_ROOT`, `JOB_FRAMEWORK_LOG_LEVEL`, `JOB_FRAMEWORK_LOG_FORMAT`, `JOB_FRAMEWORK_GIT_SHA`,
-`JOB_FRAMEWORK_IMAGE`, and `JOB_FRAMEWORK_PACKAGE_INDEX`. Keep credentials out of a package index URL: it lands in a
-ConfigMap.
+and `JOB_FRAMEWORK_IMAGE`. `JOB_FRAMEWORK_PACKAGE_INDEX` stays fail-closed as a secret because package index URLs may
+embed credentials.
 
 ## Calendar note
 

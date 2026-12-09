@@ -18,7 +18,6 @@ def test_unknown_or_sensitive_vars_are_secret_by_default(var_name: str) -> None:
         "JOB_FRAMEWORK_LOG_FORMAT",
         "JOB_FRAMEWORK_GIT_SHA",
         "JOB_FRAMEWORK_IMAGE",
-        "JOB_FRAMEWORK_PACKAGE_INDEX",
         "TRELLIS_ENVIRONMENT",
         "ETL_ENVIRONMENT",
         "TZ",
@@ -68,4 +67,4 @@ def test_legacy_etl_vars_are_not_named_but_unknown_job_framework_vars_stay_secre
     assert not any(name.startswith("ETL_") for name in SAFE_NON_SECRET_VARS)
     assert is_secret_var("JOB_FRAMEWORK_SIGNING_KEY") is True
     assert is_secret_var("JOB_FRAMEWORK_TELEMETRY") is True
-    assert is_secret_var("JOB_FRAMEWORK_PACKAGE_INDEX", key_path="index.password") is True
+    assert is_secret_var("JOB_FRAMEWORK_PACKAGE_INDEX") is True
