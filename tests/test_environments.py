@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from fi_job_contract import FI_ENVIRONMENTS_ENV, read_environment_section, read_environment_text, resolve_environments_location, resolve_snapshot_root, substitute_env_vars
+from fi_job_contract import FI_ENVIRONMENTS_ENV, environment_base_dir, read_environment_section, read_environment_text, resolve_environments_location, resolve_snapshot_root, substitute_env_vars
 
 _TOML = """
 [environments.prod]
@@ -103,6 +103,7 @@ def test_read_text_from_package_resource_and_missing_files(tmp_path: Path, monke
     monkeypatch.syspath_prepend(str(tmp_path))
     section = read_environment_section("contoso_envs:environments.toml", "prod")
     assert section.file == "contoso_envs:environments.toml"
+    assert environment_base_dir("contoso_envs:environments.toml") == package
     assert "warehouse" in section.sources
 
     with pytest.raises(FileNotFoundError, match=r"CONTOSO_ENVIRONMENTS=contoso_missing_pkg:environments\.toml"):
@@ -116,6 +117,27 @@ def test_read_text_from_package_resource_and_missing_files(tmp_path: Path, monke
 def test_windows_drive_letter_is_a_path_not_a_package() -> None:
     with pytest.raises(FileNotFoundError, match="there is no file"):
         read_environment_text("C:\\contoso\\environments.toml")
+
+
+def test_keyvault_string_and_table_forms(tmp_path: Path) -> None:
+    url = "https://kv-contoso-quant-ro.vault.azure.net"
+    path = _write(tmp_path, f'[environments.prod]\nkeyvault = "{url}"\n')
+    assert read_environment_section(str(path), "prod").keyvault == url
+
+    table_toml = f'[environments.prod.keyvault]\nurl = "{url}"\n[environments.prod.keyvault.secrets]\nWAREHOUSE_PWD = "wh-ro-pwd"\n'
+    path = _write(tmp_path, table_toml)
+    assert read_environment_section(str(path), "prod").keyvault == {"url": url, "secrets": {"WAREHOUSE_PWD": "wh-ro-pwd"}}
+
+    for bad, exc, match in [
+        ('[environments.prod]\nkeyvault = ""\n', TypeError, "non-empty URL"),
+        ("[environments.prod]\nkeyvault = 123\n", TypeError, "URL string or a table"),
+        ('[environments.prod.keyvault]\nurl = "https://kv.example"\nextra = 1\n', ValueError, "unknown keys"),
+        ("[environments.prod.keyvault]\nsecrets = {}\n", TypeError, "requires a non-empty string 'url'"),
+        ('[environments.prod.keyvault]\nurl = "https://kv.example"\n[environments.prod.keyvault.secrets]\nA = 1\n', TypeError, "must be a non-empty string"),
+    ]:
+        path = _write(tmp_path, bad)
+        with pytest.raises(exc, match=match):
+            read_environment_section(str(path), "prod")
 
 
 def test_substitute_env_vars_is_recursive_and_names_missing_vars() -> None:

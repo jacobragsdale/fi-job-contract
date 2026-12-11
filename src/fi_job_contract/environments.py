@@ -26,7 +26,8 @@ SOURCE_KINDS: frozenset[str] = frozenset({"mssql", "oracle", "file", "http"})
 DESTINATION_KINDS: frozenset[str] = frozenset({"mssql", "oracle", "file", "http", "mssql-table", "parquet-table", "noop"})
 """`mssql-table` is the legacy trellis spelling of `mssql`; `parquet-table` is a dev-only table store; `noop` skips
 delivery explicitly. A kind containing `:` names a `package.module:ClassName` adapter."""
-ENVIRONMENT_SECTION_KEYS: frozenset[str] = frozenset({"snapshot_root", "sources", "destinations", "alerting", "data", "provider", "providers"})
+ENVIRONMENT_SECTION_KEYS: frozenset[str] = frozenset({"snapshot_root", "sources", "destinations", "alerting", "data", "provider", "providers", "keyvault"})
+_KEYVAULT_KEYS: frozenset[str] = frozenset({"url", "secrets"})
 
 _PACKAGE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$")
 _DRIVE_RE = re.compile(r"^[A-Za-z]:([\\/]|$)")
@@ -54,6 +55,22 @@ def _package_resource(location: str) -> tuple[str, str] | None:
     if colon and resource and _PACKAGE_RE.match(package):
         return package, resource
     return None
+
+
+def environment_base_dir(location: str, *, relative_to: Path | None = None) -> Path | None:
+    """The directory a `location`'s relative paths resolve against: its parent for a filesystem path, or the package
+    resource's parent when backed by a real directory; None for a zipped or virtual package resource."""
+    if (found := _package_resource(location)) is not None:
+        package, resource = found
+        try:
+            target = importlib.resources.files(package).joinpath(resource)
+        except ModuleNotFoundError, FileNotFoundError, NotADirectoryError:
+            return None
+        return target.parent if isinstance(target, Path) else None
+    path = Path(location)
+    if not path.is_absolute() and relative_to is not None:
+        path = relative_to / path
+    return path.parent
 
 
 def read_environment_text(location: str, *, relative_to: Path | None = None, label: str = FI_ENVIRONMENTS_ENV) -> tuple[str, str]:
@@ -93,6 +110,8 @@ class RawEnvironmentSection:
     provider: str | None = None
     providers: Mapping[str, object] = field(default_factory=dict)
     """Per-dataset provider overrides as written (a provider name or a table); frameworks validate the values."""
+    keyvault: str | Mapping[str, object] | None = None
+    """Optional Azure Key Vault URL, or `{url = "...", secrets = {VAR = "secret-name"}}` for desktop auth."""
 
 
 def read_environment_section(location: str, environment: str, *, relative_to: Path | None = None, label: str = FI_ENVIRONMENTS_ENV, env_var_hint: str = FI_ENVIRONMENT_ENV) -> RawEnvironmentSection:
@@ -129,7 +148,38 @@ def read_environment_section(location: str, environment: str, *, relative_to: Pa
         data=tuple(cast("list[str]", raw_data)),
         provider=provider,
         providers=_table(section.get("providers", {}), where=f"{where} [environments.{environment}.providers]"),
+        keyvault=_keyvault(section.get("keyvault"), where=f"{prefix} keyvault"),
     )
+
+
+def _keyvault(value: object, *, where: str) -> str | Mapping[str, object] | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        if not value.strip():
+            msg = f"{where} must be a non-empty URL string or a table with 'url'"
+            raise TypeError(msg)
+        return value.strip()
+    if not isinstance(value, dict):
+        msg = f"{where} must be a URL string or a table with 'url'"
+        raise TypeError(msg)
+    table = _table(value, where=where)
+    if unknown := sorted(set(table) - _KEYVAULT_KEYS):
+        msg = f"{where}: unknown keys {unknown}; allowed keys are {sorted(_KEYVAULT_KEYS)}"
+        raise ValueError(msg)
+    url = _optional_str(table.get("url"), where=f"{where}.url")
+    if url is None:
+        msg = f"{where}: table form requires a non-empty string 'url'"
+        raise TypeError(msg)
+    raw_secrets = table.get("secrets", {})
+    secrets_table = _table(raw_secrets, where=f"{where}.secrets")
+    secrets: dict[str, str] = {}
+    for var_name, secret_name in secrets_table.items():
+        if not isinstance(secret_name, str) or not secret_name.strip():
+            msg = f"{where}.secrets.{var_name} must be a non-empty string"
+            raise TypeError(msg)
+        secrets[var_name] = secret_name.strip()
+    return {"url": url, "secrets": secrets}
 
 
 def _table(value: object, *, where: str) -> dict[str, object]:
